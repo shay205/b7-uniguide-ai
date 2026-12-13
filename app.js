@@ -251,7 +251,7 @@
   window.UniGuideAdapter = UniGuideAdapter; // exposed so the teammate can inspect/test in the console
 
   /* ---------- State ---------- */
-  const state = { view: 'dashboard', busy: false, results: new Map(), msgId: 0, selected: null, recent: store.get('uniguide.recent', []), tour: false };
+  const state = { view: 'dashboard', busy: false, results: new Map(), msgId: 0, selected: null, recent: store.get('uniguide.recent', []) };
   let sceneInitialized = false;
   let sceneInitializing = false;
   const TITLES = { dashboard: 'Dashboard', assistant: 'AI Academic Assistant', prerequisites: 'Course Prerequisites', exams: 'Examination Regulations', progression: 'Academic Progression', leave: 'Academic Leave', credit: 'Credit Transfer', explorer: '3D Academic Explorer', settings: 'Settings' };
@@ -417,7 +417,8 @@
     if (!c) { toast(`Course "${code || 'unknown'}" not found in demo data`); return false; }
     state.selected = code;
     $('#course-search').value = code;
-    renderCourseInfo(code); renderTree(code); renderExplorerInfo(code);
+    renderCourseInfo(code); renderTree(code);
+    window.UniGuide3D?.selectCourse(code);
     return true;
   }
 
@@ -460,16 +461,6 @@
     const raw = $('#course-search').value; const code = normCode(raw);
     if (!raw.trim()) return toast('Enter a course code, e.g. COM 316');
     if (!selectCourse(code)) $('#course-info').insertAdjacentHTML('afterbegin', '');
-  }
-
-  /* ---------- 3D explorer side panel ---------- */
-  function renderExplorerInfo(code) {
-    const box = $('#explorer-info');
-    box.innerHTML = `<h3><i class="fa-solid fa-building"></i> Academic Registry</h3>
-      <p class="muted">Explore a connected Karatina University campus model with reception, administrative offices, a computer laboratory, library, lecture room and student common area.</p>
-      <h4>Walk the campus</h4>
-      <ul class="explorer-steps"><li><b>Start Guided Campus Tour</b> to hear subtitles and narration at each stop.</li><li>Use <b>Pause, Resume, Next, Previous</b> and <b>Replay</b> to control the tour.</li><li>Use <b>Walk campus</b> for first-person controls: WASD to move, mouse to look, click doors to open them.</li><li>Approach the <b>UniGuide kiosk</b> at reception and press <b>E</b> to ask the existing academic advisor.</li><li>Reset returns to the main entrance; stop the tour to explore freely.</li></ul>
-      <p class="demo-tag"><i class="fa-solid fa-circle-info"></i> Room names and narration are illustrative, not official university service or policy information.</p>`;
   }
 
   /* ---------- Exam regulations (demo data) ---------- */
@@ -563,54 +554,28 @@
     $('#course-search-btn').addEventListener('click', searchCourse);
     $('#course-search').addEventListener('keydown', e => { if (e.key === 'Enter') searchCourse(); });
     $('#back-dashboard-btn').addEventListener('click', () => navigate('dashboard'));
-    $('#walk-toggle').addEventListener('click', () => {
-      const controller = window.UniGuide3D;
-      if (!controller) return toast('3D scene not ready');
-      if (controller.pointerLocked) controller.exitWalkMode();
-      else if (!controller.enterWalkMode()) toast('Walk mode is unavailable in this browser');
-    });
-    $$('[data-3d]').forEach(b => b.addEventListener('click', () => window.UniGuide3D?.[b.dataset['3d']]?.()));
-    const tourButtons = ['tour-pause', 'tour-resume', 'tour-previous', 'tour-next', 'tour-replay', 'tour-stop'];
-    const updateTourControls = () => {
-      const controller = window.UniGuide3D;
-      state.tour = Boolean(controller?.tourActive);
-      const currentIndex = controller
-        ? (controller.tourDestinationIndex >= 0 ? controller.tourDestinationIndex : controller.tourStopIndex)
-        : -1;
-      $('#tour-btn').disabled = state.tour;
-      $('#tour-pause').disabled = !state.tour || controller.tourPaused;
-      $('#tour-resume').disabled = !state.tour || !controller.tourPaused;
-      $('#tour-previous').disabled = !state.tour || controller.tourStopIndex <= 0;
-      $('#tour-next').disabled = !state.tour || currentIndex + 1 >= controller.tourStopCount;
-      $('#tour-replay').disabled = !state.tour || controller.tourStopIndex < 0;
-      $('#tour-stop').disabled = !state.tour;
-      for (const id of tourButtons) $(`#${id}`).classList.toggle('is-tour-active', state.tour);
+    const fullscreenButton = $('#fullscreen-toggle');
+    const updateFullscreenButton = () => {
+      const active = document.fullscreenElement === $('.scene-wrap');
+      fullscreenButton.setAttribute('aria-label', active ? 'Exit fullscreen' : 'Enter fullscreen');
+      fullscreenButton.innerHTML = active
+        ? '<i class="fa-solid fa-compress"></i><span> Exit fullscreen</span>'
+        : '<i class="fa-solid fa-expand"></i><span> Fullscreen</span>';
+      requestAnimationFrame(() => window.UniGuide3D?.scene?.resize?.());
     };
-    $('#tour-btn').addEventListener('click', () => {
-      const controller = window.UniGuide3D;
-      if (!controller) return toast('3D scene not ready');
-      if (controller.tour(true)) {
-        controller.exitWalkMode();
-        updateTourControls();
-      } else {
-        toast('Use Reset to return to the main entrance before starting the tour.');
+    fullscreenButton.addEventListener('click', async () => {
+      const sceneWrap = $('.scene-wrap');
+      try {
+        if (document.fullscreenElement) await document.exitFullscreen();
+        else if (sceneWrap?.requestFullscreen) await sceneWrap.requestFullscreen();
+        else toast('Fullscreen is unavailable in this browser');
+      } catch (error) {
+        console.error('Could not change fullscreen mode:', error);
+        toast('Could not change fullscreen mode');
       }
     });
-    $('#tour-pause').addEventListener('click', () => { window.UniGuide3D?.pauseTour(); updateTourControls(); });
-    $('#tour-resume').addEventListener('click', () => { window.UniGuide3D?.resumeTour(); updateTourControls(); });
-    $('#tour-previous').addEventListener('click', () => { window.UniGuide3D?.previousTourStop(); updateTourControls(); });
-    $('#tour-next').addEventListener('click', () => { window.UniGuide3D?.nextTourStop(); updateTourControls(); });
-    $('#tour-replay').addEventListener('click', () => window.UniGuide3D?.replayTourNarration());
-    $('#tour-stop').addEventListener('click', () => {
-      window.UniGuide3D?.stopTour();
-      updateTourControls();
-      toast('Guided tour stopped. You can explore freely.');
-    });
-    $('#tour-rate').addEventListener('input', (event) => window.UniGuide3D?.setTourSpeechRate(event.target.value));
-    document.addEventListener('uniguide:tour-location', updateTourControls);
-    document.addEventListener('uniguide:tour-stop', () => {
-      updateTourControls();
-    });
+    document.addEventListener('fullscreenchange', updateFullscreenButton);
+    $('#tree-reset').addEventListener('click', () => window.UniGuide3D?.reset());
     window.addEventListener('hashchange', () => navigate(location.hash.slice(1)));
   }
 
@@ -631,18 +596,14 @@
 
     try {
       const ready = await controller.init({
-        courses: COURSES
+        courses: COURSES,
+        onSelect: (code) => selectCourse(code)
       });
       sceneInitialized = ready;
       if (fallback) fallback.hidden = ready;
       if (ready) {
         controller.onShow();
-        const status = document.querySelector('[data-scene-status]');
-        if (status) {
-          status.hidden = false;
-          status.dataset.status = 'information';
-          status.textContent = '3D READY';
-        }
+        if (state.selected) controller.selectCourse(state.selected);
       } else {
         console.warn('A-Frame scene could not create a WebGL context or had no measurable scene dimensions.');
       }
@@ -665,7 +626,7 @@
     $('#course-list').innerHTML = COURSES.map(c => `<option value="${c.code}">${esc(c.title)}</option>`).join('');
     $('#course-chips').innerHTML = COURSES.map(c => `<button class="chip" data-course="${c.code}">${c.code}</button>`).join('');
     $('#suggestions').innerHTML = SUGGESTIONS.map(s => `<button class="chip" data-ask="${esc(s)}">${esc(s)}</button>`).join('');
-    wire(); renderRecent(); renderExams(); initSections(); initSettings(); welcome(); renderExplorerInfo(null);
+    wire(); renderRecent(); renderExams(); initSections(); initSettings(); welcome();
     if (byCode['COM 316']) selectCourse('COM 316', { quiet: true });
     else if (COURSES.length) selectCourse(COURSES[0].code, { quiet: true });
     navigate(TITLES[location.hash.slice(1)] ? location.hash.slice(1) : 'dashboard');

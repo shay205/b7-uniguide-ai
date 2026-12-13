@@ -245,7 +245,7 @@
           <div class="scene-wrap">
             <a-scene id="ar-scene" embedded vr-mode-ui="enabled: false" background="color: #e5e9e5" renderer="antialias: true">
               <a-entity id="ar-world"></a-entity>
-              <a-entity id="ar-rig" position="0 0 28">
+              <a-entity id="ar-rig" position="0 0 14">
                 <a-entity id="ar-camera" camera="fov: 65" position="0 1.6 0"></a-entity>
               </a-entity>
             </a-scene>
@@ -255,41 +255,23 @@
               <span>WebGL or the A-Frame scene could not be initialized. Chat and the course prerequisite tree remain available.</span>
             </div>
             <div class="scene-status" data-scene-status aria-live="polite" hidden></div>
-            <div class="walk-prompt" aria-live="polite">Start walking to explore the campus · click a door to open it</div>
-            <div class="walk-reticle" aria-hidden="true"></div>
-            <section class="tour-caption" id="tour-caption" aria-live="polite" aria-atomic="true">
-              <div class="tour-caption-heading"><span>GUIDED CAMPUS TOUR</span><strong id="tour-location"></strong></div>
-              <p id="tour-subtitle"></p>
-            </section>
-            <div class="kiosk-query" id="kiosk-query">
-              <div class="kiosk-query-head"><i class="fa-solid fa-headset"></i><span>UniGuide Academic Kiosk</span><button class="kiosk-close" id="kiosk-close" type="button" aria-label="Close kiosk"><i class="fa-solid fa-xmark"></i></button></div>
+            <div class="kiosk-query kiosk-active" id="kiosk-query">
+              <div class="kiosk-query-head"><i class="fa-solid fa-headset"></i><span>UniGuide AI</span></div>
               <div class="kiosk-query-row">
-                <input id="kiosk-input" type="text" placeholder="Ask about COM 316, examinations or leave..." aria-label="Ask the 3D academic kiosk" />
+                <input id="kiosk-input" type="text" placeholder="Ask about a course or regulation..." aria-label="Ask the 3D academic advising kiosk" />
                 <button class="btn btn-primary btn-sm" id="kiosk-send" type="button"><i class="fa-solid fa-paper-plane"></i> Ask</button>
               </div>
             </div>
             <div class="reasoning-panel">
-              <div><i class="fa-solid fa-brain"></i> Live advisor reasoning</div>
-              <pre id="reasoning-result">Use the UniGuide kiosk in reception to ask an academic question. Answers use the existing NLP and expert-system engine.</pre>
+              <div><i class="fa-solid fa-brain"></i> Advisor reasoning</div>
+              <pre id="reasoning-result"></pre>
             </div>
             <div class="scene-toolbar">
-              <button class="btn btn-ghost btn-sm" id="back-dashboard-btn"><i class="fa-solid fa-arrow-left"></i> Dashboard</button>
-              <button class="btn btn-ghost btn-sm" id="walk-toggle" type="button"><i class="fa-solid fa-person-walking"></i> Walk campus</button>
-              <button class="btn btn-ghost btn-sm" data-3d="reset" title="Return to campus entrance"><i class="fa-solid fa-rotate-left"></i> Reset</button>
-              <button class="btn btn-primary btn-sm" id="tour-btn" type="button"><i class="fa-solid fa-play"></i> Start guided campus tour</button>
-              <button class="btn btn-ghost btn-sm" id="tour-pause" type="button" disabled><i class="fa-solid fa-pause"></i> Pause</button>
-              <button class="btn btn-ghost btn-sm" id="tour-resume" type="button" disabled><i class="fa-solid fa-play"></i> Resume</button>
-              <button class="btn btn-ghost btn-sm" id="tour-previous" type="button" disabled aria-label="Previous tour location"><i class="fa-solid fa-backward-step"></i> Previous</button>
-              <button class="btn btn-ghost btn-sm" id="tour-next" type="button" disabled aria-label="Next tour location"><i class="fa-solid fa-forward-step"></i> Next</button>
-              <button class="btn btn-ghost btn-sm" id="tour-replay" type="button" disabled><i class="fa-solid fa-repeat"></i> Replay narration</button>
-              <button class="btn btn-ghost btn-sm" id="tour-stop" type="button" disabled><i class="fa-solid fa-stop"></i> Stop tour</button>
-              <label class="tour-rate" for="tour-rate">Voice speed
-                <input id="tour-rate" type="range" min="0.7" max="1.25" step="0.05" value="0.95" aria-label="Narration speed" />
-              </label>
+              <button class="btn btn-ghost btn-sm" id="back-dashboard-btn" type="button" aria-label="Return to dashboard"><i class="fa-solid fa-arrow-left"></i></button>
+              <button class="btn btn-ghost btn-sm" id="tree-reset" type="button" aria-label="Reset tree view" title="Reset tree view"><i class="fa-solid fa-rotate-left"></i></button>
+              <button class="btn btn-ghost btn-sm" id="fullscreen-toggle" type="button" aria-label="Enter fullscreen"><i class="fa-solid fa-expand"></i><span> Fullscreen</span></button>
             </div>
-            <div class="scene-hint">Walk: WASD &middot; look: mouse &middot; doors: click &middot; kiosk: E</div>
           </div>
-          <aside class="card" id="explorer-info"></aside>
         </div>
       </section>
 

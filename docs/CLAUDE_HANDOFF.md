@@ -12,9 +12,9 @@ The implementation uses:
 - 50 declarative production rules in `knowledge/kb.json`
 - Certainty factors, backward chaining, conflict groups and policy gaps
 - Separate NLP, inference, explanation and A-Frame modules
-- Custom A-Frame components for first-person campus movement and the reasoning HUD
-- Live chat and the physical kiosk both call the same `AcademicAdvisor`
-- A walkable campus/building; course prerequisites remain a separate academic view
+- Custom A-Frame components for the academic reasoning HUD
+- Live chat and the 3D advisor panel both call the same `AcademicAdvisor`
+- A query-driven 3D course prerequisite tree, separate from the NLP and inference engine
 
 ## File responsibilities
 
@@ -26,7 +26,7 @@ The implementation uses:
 - `js/AcademicAdvisor.js`: API orchestration
 - `js/Explainability.js`: WHY/HOW and citations
 - `js/BilingualAdvisor.js`: response localization
-- `js/AFrameController.js`: scene and HUD integration
+- `js/AFrameController.js`: A-Frame/Three.js course tree, node selection and chain highlighting
 - `knowledge/*.json`: intents, courses, regulations and rules
 - `tests/*.js`: NLP and expert-system suites
 - `docs/*.md`: report, tests and usage documentation
@@ -47,9 +47,10 @@ The implementation uses:
 - Browser test runner
 - A locally vendored A-Frame 1.5 runtime
 - Lazy scene initialization after the Academic Explorer becomes visible
-- Walkable campus and connected Academic Registry rooms
-- Pointer-lock first-person controls, collision bounds and interactive doors
-- Physical kiosk wired to the existing advisor
+- Interactive 3D prerequisite tree using A-Frame's bundled Three.js instance
+- Course selection and advisor queries highlight prerequisite chains and eligibility statuses
+- Fullscreen and reset controls for the Explorer
+- 3D advisor panel wired to the existing advisor
 - Live NLP/inference/WHY/HOW reasoning HUD
 
 ## Outstanding and verification items
@@ -61,7 +62,7 @@ The implementation uses:
 - Confirm academic-leave, credit-transfer and registration procedures
 - Verify Kenyan English, Kiswahili and Sheng examples against actual student usage
 - Validate NER and intent behavior in a browser with the included test runner
-- Verify pointer lock, collision, each room traversal, doors, kiosk proximity, speech narration and guided tour in a WebGL browser
+- Continue visual review of course-node selection, query-driven prerequisite highlighting and fullscreen behavior
 
 ## 3D initialization diagnosis
 
@@ -86,7 +87,7 @@ The fix is to:
 - The 3D fallback remains available when WebGL/A-Frame is unavailable
 - The sample scene and course relationships are demonstration data, not verified Karatina curriculum
 - Final visual inspection requires a browser with WebGL support
-- The 3D registry is procedural geometry using A-Frame's bundled Three.js instance; no third-party architectural assets are included
+- The 3D course tree is generated from the sample catalogue; its relationships are illustrative and not verified curriculum
 
 ## Testing
 
@@ -105,17 +106,8 @@ Open `http://127.0.0.1:4173/tests/test-runner.html`. Also test realistic questio
 - Live NLP/advisor smoke coverage has been run for prerequisite, supplementary, special, progression, academic-leave, credit-transfer and unknown-query scenarios.
 - All 50 rules remain available and pass knowledge-base construction validation.
 - Procedural guidance routes now distinguish “how/what/requirements” questions from eligibility decisions.
-- Earlier UI browser checks covered the previous course-graph version only; they do not verify the current walkable environment.
-- Browser smoke checks confirmed scene startup, the gate-sign mesh, 13 doors, all 16 tour stops, sampled collision-clear route segments, subtitles and the tour control buttons. The integrated browser had no available speech voices and reported `synthesis-failed`; audible narration is not confirmed.
-
-## Walkable campus implementation status
-
-- Implemented: campus gate with physical Karatina University signage, lobby/reception, corridor, registry, admissions, examinations, student affairs, advising, dean and staff offices, computer lab, library, lecture room, student common area, furniture and physical room signs.
-- Implemented: custom A-Frame components using A-Frame's bundled Three.js renderer, pointer-lock controls, WASD, object collision bounds, animated doors and a data-configured, collision-aware guided-tour route.
-- Implemented: kiosk interaction is proximity gated and submits through the existing `UniGuideAdapter` and live advisor.
-- Implemented: speech narration and matching subtitles use browser SpeechSynthesis where available, with adjustable rate, pause/resume, next/previous, replay and stop controls. Room descriptions are explicitly illustrative, not official university policy.
-- Limitation: this is a procedural architectural prototype, not a photorealistic campus. No licensed external GLB assets or Blender models are included.
-- Still requires user-driven verification: pointer-lock movement, walking through every doorway, collision response during manual movement, kiosk interaction and audible speech in a browser with available voices.
+- Browser verification confirmed the WebGL renderer, 20 course nodes, 21 prerequisite links, course-node selection, live prerequisite query highlighting and fullscreen entry/exit.
+- Three.js reports an A-Frame `useLegacyLights` deprecation warning; it did not prevent rendering or interaction.
 
 ## Assignment compliance checklist
 
@@ -128,8 +120,8 @@ Open `http://127.0.0.1:4173/tests/test-runner.html`. Also test realistic questio
 - PASS: live A-Frame result integration
 - PASS: reasoning HUD populated from result data
 - PASS: kiosk query handler submits to the actual advisor
-- PASS: course prerequisite relationships remain in the separate academic view
-- PARTIAL: campus asset fidelity and browser-tested room traversal
+- PASS: course prerequisite relationships are visualized in the 3D Academic Explorer
+- PASS: browser-tested WebGL rendering, query highlighting and fullscreen controls
 
 ## Implementation priorities
 

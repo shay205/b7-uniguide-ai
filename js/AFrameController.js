@@ -1,7 +1,7 @@
 import { CAMPUS_TOUR_STOPS, TOUR_DEFAULT_SPEED, TOUR_DEFAULT_SPEECH_RATE, TOUR_STOP_DWELL_MS } from './campus-tour.js';
 
 /**
- * Walkable registry environment built with A-Frame's bundled Three.js instance.
+ * Course prerequisite visualization built with A-Frame's bundled Three.js instance.
  * A-Frame owns the only renderer; this controller adds Three.js objects to its scene.
  */
 export const STATUS_COLORS = {
@@ -40,6 +40,10 @@ export class AFrameController {
     this.colliders = [];
     this.doors = [];
     this.interactables = [];
+    this.graphRoot = null;
+    this.courseNodes = new Map();
+    this.courseEdges = [];
+    this.selectedCourse = null;
     this.keys = new Set();
     this.walkSpeed = 4;
     this.lookSensitivity = 0.0022;
@@ -81,16 +85,136 @@ export class AFrameController {
     this.interactables = [];
     if (!this._configureRenderer()) return false;
 
-    this._buildRegistry();
+    this._buildCourseTree();
     this.scene.__uniGuideController = this;
     const rig = this.scene.querySelector('#ar-rig');
-    rig?.setAttribute('campus-walk', '');
     const p = rig?.getAttribute('position');
     if (p) this.initialRigPosition = { x: p.x, y: p.y, z: p.z };
     if (rig?.object3D) this.initialRigRotation = rig.object3D.rotation.y;
     this._bindControls();
     this.initialized = true;
     return true;
+  }
+
+  _buildCourseTree() {
+    const T = AFRAME.THREE;
+    const root = new T.Group();
+    root.name = 'course-prerequisite-tree';
+    this.world.object3D.add(root);
+    this.graphRoot = root;
+    root.add(new T.HemisphereLight('#dce8ff', '#111827', 1.8));
+    const keyLight = new T.DirectionalLight('#ffffff', 2);
+    keyLight.position.set(-7, 10, 12);
+    root.add(keyLight);
+    this.courseNodes.clear();
+    this.courseEdges = [];
+    this.interactables = [];
+
+    const courses = this.courses.filter((course) => course?.code);
+    const byCode = new Map(courses.map((course) => [course.code, course]));
+    const levels = new Map();
+    const levelFor = (code, visiting = new Set()) => {
+      if (levels.has(code)) return levels.get(code);
+      if (visiting.has(code)) return 0;
+      const course = byCode.get(code);
+      if (!course) return 0;
+      visiting.add(code);
+      const level = Math.max(0, ...(course.prereqs || []).map((prereq) => byCode.has(prereq) ? levelFor(prereq, visiting) + 1 : 0));
+      visiting.delete(code);
+      levels.set(code, level);
+      return level;
+    };
+    courses.forEach((course) => levelFor(course.code));
+    const maxLevel = Math.max(0, ...levels.values());
+    const columns = new Map();
+    for (const course of courses) {
+      const level = levels.get(course.code) || 0;
+      if (!columns.has(level)) columns.set(level, []);
+      columns.get(level).push(course);
+    }
+
+    const positions = new Map();
+    for (const [level, column] of columns) {
+      column.sort((a, b) => a.code.localeCompare(b.code));
+      const x = (level - maxLevel / 2) * 4.5;
+      column.forEach((course, index) => {
+        positions.set(course.code, new T.Vector3(
+          x,
+          2.2 + ((column.length - 1) / 2 - index) * 1.8,
+          (level % 2) * 0.18
+        ));
+      });
+    }
+
+    const nodeMaterial = new T.MeshStandardMaterial({ color: '#66758b', roughness: 0.36, metalness: 0.18, emissive: '#18243a' });
+    const ringMaterial = new T.MeshStandardMaterial({ color: '#8fa0b8', roughness: 0.4, metalness: 0.25, emissive: '#27364f' });
+    const edgeMaterial = new T.MeshStandardMaterial({ color: '#7b8ba4', roughness: 0.45, metalness: 0.12, transparent: true, opacity: 0.62 });
+
+    for (const course of courses) {
+      const position = positions.get(course.code);
+      const node = new T.Group();
+      node.name = `course-node-${course.code.replace(/\s+/g, '-')}`;
+      node.position.copy(position);
+      node.userData.courseCode = course.code;
+      const sphere = new T.Mesh(new T.SphereGeometry(0.58, 28, 20), nodeMaterial.clone());
+      sphere.name = `course-sphere-${course.code.replace(/\s+/g, '-')}`;
+      sphere.userData.courseCode = course.code;
+      sphere.castShadow = true;
+      node.add(sphere);
+      const halo = new T.Mesh(new T.TorusGeometry(0.78, 0.035, 8, 40), ringMaterial.clone());
+      halo.rotation.x = Math.PI / 2;
+      halo.userData.courseCode = course.code;
+      node.add(halo);
+
+      const canvas = document.createElement('canvas');
+      canvas.width = 512;
+      canvas.height = 192;
+      const context = canvas.getContext('2d');
+      context.fillStyle = 'rgba(17, 31, 56, 0.94)';
+      context.roundRect(2, 2, 508, 188, 28);
+      context.fill();
+      context.strokeStyle = '#9daec6';
+      context.lineWidth = 5;
+      context.stroke();
+      context.textAlign = 'center';
+      context.fillStyle = '#f5f7fb';
+      context.font = '700 88px system-ui, sans-serif';
+      context.fillText(course.code, 256, 82);
+      context.fillStyle = '#c9d4e4';
+      context.font = '500 38px system-ui, sans-serif';
+      const title = course.name || course.title || course.code;
+      context.fillText(title.length > 24 ? `${title.slice(0, 21)}...` : title, 256, 150);
+      const texture = new T.CanvasTexture(canvas);
+      texture.colorSpace = T.SRGBColorSpace;
+      const label = new T.Mesh(
+        new T.PlaneGeometry(3.4, 0.9),
+        new T.MeshBasicMaterial({ map: texture, transparent: true, side: T.DoubleSide, depthWrite: false })
+      );
+      label.position.set(0, 1.0, 0.38);
+      label.userData.courseCode = course.code;
+      node.add(label);
+      root.add(node);
+      this.courseNodes.set(course.code, { node, sphere, halo, label, course });
+      this.interactables.push(sphere);
+    }
+
+    for (const course of courses) {
+      const coursePosition = positions.get(course.code);
+      for (const prerequisiteCode of course.prereqs || []) {
+        const prerequisitePosition = positions.get(prerequisiteCode);
+        if (!prerequisitePosition) continue;
+        const start = prerequisitePosition.clone().add(new T.Vector3(0, 0, 0.24));
+        const end = coursePosition.clone().add(new T.Vector3(0, 0, 0.24));
+        const middle = start.clone().add(end).multiplyScalar(0.5);
+        middle.z += 0.45;
+        const curve = new T.QuadraticBezierCurve3(start, middle, end);
+        const tube = new T.Mesh(new T.TubeGeometry(curve, 24, 0.026, 7, false), edgeMaterial.clone());
+        tube.name = `prerequisite-edge-${prerequisiteCode}-${course.code}`;
+        root.add(tube);
+        this.courseEdges.push({ mesh: tube, prerequisiteCode, courseCode: course.code });
+      }
+    }
+
   }
 
   async _waitForSceneReady(timeoutMs = 5000) {
@@ -114,8 +238,8 @@ export class AFrameController {
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
       renderer.toneMappingExposure = 1.15;
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
-      this.scene.setAttribute('background', 'color: #c9d7dc');
-      this.scene.setAttribute('fog', 'type: linear; color: #c9d7dc; near: 35; far: 95');
+      this.scene.setAttribute('background', 'color: #111827');
+      this.scene.setAttribute('fog', 'type: linear; color: #111827; near: 35; far: 95');
       return true;
     } catch (error) {
       console.error('Could not configure the A-Frame Three.js renderer:', error);
@@ -570,45 +694,44 @@ export class AFrameController {
     if (!canvas || !rig || !camera) return;
     this.canvas = canvas;
     this.rig = rig.object3D;
-    this.camera = camera.object3D;
-    this.mouseLook.yaw = this.rig.rotation.y;
-    this._keyDown = (event) => {
-      if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(event.key.toLowerCase())) {
-        if (this.pointerLocked) event.preventDefault();
-        this.keys.add(event.key.toLowerCase());
-      }
-      if (event.key.toLowerCase() === 'e' && this.pointerLocked) {
-        const kiosk = this.world?.object3D?.getObjectByName('uniguide-kiosk')?.position;
-        if (kiosk && Math.hypot(this.rig.position.x - kiosk.x, this.rig.position.z - kiosk.z) <= 2.8) this.openKiosk();
-        else this.interactAtCenter();
-      }
-      if (event.key === 'Escape') this._setWalking(false);
+    this.camera = camera.getObject3D('camera') || camera.object3D;
+    this.graphDrag = null;
+    this._pointerDown = (event) => {
+      if (event.button !== 0 || event.target.closest('button, input, label')) return;
+      this.graphDrag = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, moved: false };
+      canvas.setPointerCapture?.(event.pointerId);
     };
-    this._keyUp = (event) => this.keys.delete(event.key.toLowerCase());
-    this._mouseMove = (event) => {
-      if (!this.pointerLocked) return;
-      this.mouseLook.yaw -= event.movementX * this.lookSensitivity;
-      this.mouseLook.pitch -= event.movementY * this.lookSensitivity;
-      this.mouseLook.pitch = Math.max(-1.35, Math.min(1.35, this.mouseLook.pitch));
-      this.rig.rotation.y = this.mouseLook.yaw;
-      this.camera.rotation.x = this.mouseLook.pitch;
+    this._pointerMove = (event) => {
+      if (!this.graphDrag || event.pointerId !== this.graphDrag.pointerId) return;
+      const dx = event.clientX - this.graphDrag.x;
+      const dy = event.clientY - this.graphDrag.y;
+      if (Math.abs(dx) + Math.abs(dy) > 2) this.graphDrag.moved = true;
+      if (this.graphDrag.moved && this.graphRoot) {
+        this.graphRoot.rotation.y += dx * 0.006;
+        this.graphRoot.rotation.x = Math.max(-0.45, Math.min(0.45, this.graphRoot.rotation.x + dy * 0.004));
+      }
+      this.graphDrag.x = event.clientX;
+      this.graphDrag.y = event.clientY;
     };
-    this._pointerLockChange = () => {
-      this.pointerLocked = document.pointerLockElement === canvas;
-      if (!this.pointerLocked) this.keys.clear();
-      this._setWalking(this.pointerLocked);
+    this._pointerUp = (event) => {
+      if (!this.graphDrag || event.pointerId !== this.graphDrag.pointerId) return;
+      this.suppressGraphClick = this.graphDrag.moved;
+      this.graphDrag = null;
+      if (this.suppressGraphClick) setTimeout(() => { this.suppressGraphClick = false; }, 0);
+    };
+    this._wheel = (event) => {
+      event.preventDefault();
+      this.rig.position.z = Math.max(12, Math.min(36, this.rig.position.z + Math.sign(event.deltaY) * 1.2));
     };
     this._canvasClick = (event) => {
-      if (this.pointerLocked) {
-        this.interactAtCenter();
-        return;
-      }
+      if (this.suppressGraphClick) return;
       this._interactAtPointer(event);
     };
-    window.addEventListener('keydown', this._keyDown);
-    window.addEventListener('keyup', this._keyUp);
-    document.addEventListener('mousemove', this._mouseMove);
-    document.addEventListener('pointerlockchange', this._pointerLockChange);
+    canvas.addEventListener('pointerdown', this._pointerDown);
+    canvas.addEventListener('pointermove', this._pointerMove);
+    canvas.addEventListener('pointerup', this._pointerUp);
+    canvas.addEventListener('pointercancel', this._pointerUp);
+    canvas.addEventListener('wheel', this._wheel, { passive: false });
     canvas.addEventListener('click', this._canvasClick);
   }
 
@@ -674,21 +797,67 @@ export class AFrameController {
 
   interactAtCenter() { this._raycast(0, 0); }
 
+  selectCourse(code, decisionStatus = '', nodeStatuses = {}) {
+    const courseCode = String(code || '').toUpperCase().match(/[A-Z]{3}\s*-?\s*\d{3}/)?.[0].replace(/-/g, ' ').replace(/\s+/g, ' ');
+    const selected = this.courseNodes.get(courseCode);
+    if (!selected) return false;
+    this.selectedCourse = courseCode;
+    const prerequisites = new Set();
+    const collect = (currentCode) => {
+      const current = this.courseNodes.get(currentCode)?.course;
+      for (const prerequisite of current?.prereqs || []) {
+        if (prerequisites.has(prerequisite)) continue;
+        prerequisites.add(prerequisite);
+        collect(prerequisite);
+      }
+    };
+    collect(courseCode);
+    this._styleCourseTree(courseCode, prerequisites, decisionStatus, nodeStatuses);
+    return true;
+  }
+
+  _styleCourseTree(targetCode, prerequisites, decisionStatus = '', nodeStatuses = {}) {
+    const targetColor = decisionStatus === 'eligible' ? '#38c98b'
+      : decisionStatus === 'ineligible' ? '#f05b66'
+        : '#9675ff';
+    const parseColor = (status) => {
+      if (status === 'completed') return '#38c98b';
+      if (status === 'missing') return '#f2a94a';
+      return '';
+    };
+    for (const [code, item] of this.courseNodes) {
+      const status = nodeStatuses[code];
+      const color = code === targetCode ? targetColor
+        : parseColor(status) || (prerequisites.has(code) ? '#32c8c0' : '#58677d');
+      item.sphere.material.color.set(color);
+      item.sphere.material.emissive.set(color);
+      item.sphere.material.emissiveIntensity = code === targetCode || prerequisites.has(code) ? 0.3 : 0.04;
+      item.halo.material.color.set(color);
+      item.halo.material.emissive.set(color);
+      item.halo.material.emissiveIntensity = code === targetCode || prerequisites.has(code) ? 0.18 : 0.02;
+      item.node.scale.setScalar(code === targetCode ? 1.14 : 1);
+    }
+    for (const edge of this.courseEdges) {
+      const active = prerequisites.has(edge.prerequisiteCode) && (prerequisites.has(edge.courseCode) || edge.courseCode === targetCode);
+      edge.mesh.material.color.set(active ? '#d9c8ff' : '#66748a');
+      edge.mesh.material.opacity = active ? 0.95 : 0.16;
+      edge.mesh.material.emissive?.set(active ? '#59488a' : '#101a2b');
+    }
+  }
+
   _raycast(x, y) {
     if (!this.camera) return;
     const T = AFRAME.THREE;
     const raycaster = new T.Raycaster();
     raycaster.setFromCamera(new T.Vector2(x, y), this.camera);
-    const targets = this.interactables.flatMap((item) => item.isGroup ? item.children : [item]);
+    const targets = this.interactables;
     const hit = raycaster.intersectObjects(targets, true)[0];
-    if (!hit || hit.distance > 4) {
-      if (!this.pointerLocked) this.enterWalkMode();
-      return;
-    }
+    if (!hit) return;
     let node = hit.object;
-    while (node && !node.userData.door && !node.userData.interaction) node = node.parent;
+    while (node && !node.userData.door && !node.userData.interaction && !node.userData.courseCode) node = node.parent;
     if (node?.userData.door) this._toggleDoor(node);
     else if (node?.userData.interaction === 'kiosk') this.openKiosk();
+    else if (node?.userData.courseCode) this.onSelect(node.userData.courseCode);
   }
 
   _toggleDoor(door, forceOpen = null) {
@@ -752,14 +921,13 @@ export class AFrameController {
 
   reset() {
     if (!this.rig || !this.initialRigPosition) return false;
-    if (this.tourActive) document.dispatchEvent(new CustomEvent('uniguide:tour-stop'));
-    this.stopTour();
     this.rig.position.set(this.initialRigPosition.x, this.initialRigPosition.y, this.initialRigPosition.z);
-    this.rig.rotation.y = this.initialRigRotation ?? 0;
-    this.camera.rotation.x = 0;
-    this.mouseLook = { yaw: this.rig.rotation.y, pitch: 0 };
+    this.graphRoot?.rotation.set(0, 0, 0);
+    this.graphRoot?.position.set(0, 0, 0);
+    this.selectedCourse = null;
+    this._styleCourseTree('', new Set());
     const status = document.querySelector('[data-scene-status]');
-    if (status) status.textContent = '3D READY — main entrance';
+    if (status) status.hidden = true;
     return true;
   }
 
@@ -1025,6 +1193,12 @@ export class AFrameController {
   react(result) {
     if (!result) return false;
     this.updateHud(this.hud, result);
+    const targetCourse = result.visualizationData?.targetCourse
+      || result.entities?.course_code
+      || result.entities?.courseCode;
+    if (targetCourse && this.courseNodes.has(targetCourse)) {
+      this.selectCourse(targetCourse, result.decisionStatus, result.visualizationData?.nodeStatuses || {});
+    }
     const status = document.querySelector('[data-scene-status]');
     if (status) {
       status.hidden = false;
@@ -1042,29 +1216,28 @@ export class AFrameController {
   formatHudText(result) {
     if (!result) return '';
     const data = result.visualizationData || {};
+    const courseCode = data.targetCourse
+      || result.entities?.course_code
+      || result.entities?.courseCode
+      || '';
+    const prerequisites = Array.isArray(result.prerequisites) ? result.prerequisites : [];
+    const completed = prerequisites.filter((course) => course.completed).map((course) => course.code);
+    const missing = prerequisites.filter((course) => course.completed === false).map((course) => course.code);
     const lines = [
-      `QUERY: ${(result.query || result.question || '').slice(0, 80)}`,
-      `INTENT: ${result.intent || 'unknown'} | ${(result.decisionStatus || 'uncertain').toUpperCase()}`,
-      `CF ${result.certaintyFactor ?? '—'}  CONF ${result.confidence ?? '—'}`,
+      `${courseCode ? `COURSE: ${courseCode}` : 'ACADEMIC ADVISOR'}`,
+      `STATUS: ${(result.decisionStatus || 'uncertain').toUpperCase()}`,
     ];
-    const tokens = data.tokens || [];
-    if (tokens.length) lines.push(`TOKENS: ${tokens.map((t) => t.text).join(' ')}`);
-    if (tokens.length) lines.push(`FILTERED: ${tokens.filter((t) => !t.stopWord).map((t) => `${t.stem || t.text}/${t.pos}`).join(' ')}`);
-    if (data.entities?.length) lines.push(`NER: ${data.entities.map((e) => `${e.type}=${e.value}`).join(', ')}`);
-    if (data.goalFact) lines.push(`GOAL: ${data.goalFact}`);
-    if (result.ruleChain?.length) lines.push(`CHAIN: ${result.ruleChain.map((r) => r.id).join(' > ')}`);
-    if (result.matchedRules?.length) lines.push(`FIRED: ${result.matchedRules.map((r) => r.id).join(', ')}`);
-    if (result.missingInformation?.length) lines.push(`MISSING: ${result.missingInformation.map((m) => m.label || m.fact).join(', ')}`);
-    if (result.conflicts?.length) lines.push(`CONFLICT: ${result.conflicts.map((c) => `${c.decidedBy}:${c.winner}`).join(', ')}`);
-    if (result.answer) lines.push(`DECISION: ${result.answer.slice(0, 180)}`);
-    if (result.whyExplanation) lines.push(`WHY: ${result.whyExplanation.slice(0, 190)}`);
-    if (result.howExplanation) lines.push(`HOW: ${result.howExplanation.slice(0, 190)}`);
+    if (prerequisites.length) lines.push(`PREREQUISITES: ${prerequisites.map((course) => course.code).join(', ')}`);
+    if (completed.length) lines.push(`COMPLETED: ${completed.join(', ')}`);
+    if (missing.length) lines.push(`MISSING: ${missing.join(', ')}`);
+    if (result.answer) lines.push(`DECISION: ${result.answer.slice(0, 72)}`);
     return lines.join('\n');
   }
 
   updateHud(selector, result) {
     const pre = document.querySelector('#reasoning-result');
     if (pre) pre.textContent = this.formatHudText(result);
+    document.querySelector('.reasoning-panel')?.classList.add('is-visible');
     const status = this.scene?.parentElement?.querySelector('[data-scene-status]');
     if (status) status.dataset.status = result?.decisionStatus || 'uncertain';
     return Boolean(pre);
@@ -1080,11 +1253,11 @@ export class AFrameController {
 
   dispose() {
     this.stopTour();
-    this.exitWalkMode();
-    window.removeEventListener('keydown', this._keyDown);
-    window.removeEventListener('keyup', this._keyUp);
-    document.removeEventListener('mousemove', this._mouseMove);
-    document.removeEventListener('pointerlockchange', this._pointerLockChange);
+    this.canvas?.removeEventListener('pointerdown', this._pointerDown);
+    this.canvas?.removeEventListener('pointermove', this._pointerMove);
+    this.canvas?.removeEventListener('pointerup', this._pointerUp);
+    this.canvas?.removeEventListener('pointercancel', this._pointerUp);
+    this.canvas?.removeEventListener('wheel', this._wheel);
     this.canvas?.removeEventListener('click', this._canvasClick);
     this.world?.object3D?.clear();
     this.world = null;
